@@ -1,0 +1,868 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Driving School — cars that learn to drive</title>
+<style>
+  :root {
+    --bg:#0c111c; --panel:#141b2b; --panel2:#1b2438; --line:#26314a; --text:#e8edf7; --muted:#8693ad;
+    --gold:#ffc83d; --blue:#4da3ff; --good:#3ddc97; --bad:#ff5d6c;
+    --radius:12px;
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; overflow:hidden; }
+  body { display:grid; grid-template-rows:auto 1fr; background:var(--bg); color:var(--text);
+         font:13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+
+  /* ---------- toolbar ---------- */
+  .toolbar { display:flex; align-items:center; gap:10px; padding:8px 14px; border-bottom:1px solid var(--line);
+             background:linear-gradient(180deg,#121a2a,#0e1422); flex-wrap:wrap; }
+  .brand { display:flex; align-items:center; gap:8px; margin-right:6px; }
+  .brand .logo { width:30px; height:30px; border-radius:8px; display:grid; place-items:center;
+                 background:linear-gradient(135deg,var(--gold),#ff8a3d); color:#1a1200; font-size:17px; }
+  .brand h1 { font-size:16px; margin:0; letter-spacing:.01em; }
+  .brand small { display:block; color:var(--muted); font-size:11px; margin-top:-2px; }
+  .sep { width:1px; height:26px; background:var(--line); }
+  .group { display:flex; align-items:center; gap:6px; }
+  .group > .lbl { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.08em; margin-right:2px; }
+  .spacer { flex:1; }
+
+  button, select { background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px;
+                   padding:6px 11px; font:inherit; cursor:pointer; white-space:nowrap; transition:border-color .15s, background .15s; }
+  button:hover, select:hover { border-color:var(--blue); }
+  button.primary { background:var(--blue); border-color:var(--blue); color:#05101f; font-weight:650; min-width:84px; }
+  button.primary.paused { background:var(--good); border-color:var(--good); }
+  .seg { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button { border:0; border-radius:0; padding:6px 9px; background:var(--panel2); border-right:1px solid var(--line); }
+  .seg button:last-child { border-right:0; }
+  .seg button.on { background:var(--gold); color:#1a1200; font-weight:650; }
+
+  /* ---------- main layout ---------- */
+  main { display:grid; grid-template-columns:1fr clamp(300px, 25vw, 370px); gap:12px; padding:12px; min-height:0; }
+  #stage { position:relative; min-width:0; min-height:0; display:flex; align-items:center; justify-content:center; }
+  #view { position:relative; border-radius:var(--radius); overflow:hidden; box-shadow:0 10px 30px rgba(0,0,0,.45); }
+  #view canvas { position:absolute; inset:0; display:block; touch-action:none; }
+  #world.drawing { cursor:crosshair; }
+  #world3d { cursor:grab; }
+  #world3d:active { cursor:grabbing; }
+  #world3d.chase { cursor:default; }
+  .hud { position:absolute; top:12px; left:12px; background:rgba(8,12,22,.78); border-radius:10px; padding:8px 12px 9px;
+         min-width:240px; pointer-events:none; backdrop-filter:blur(4px); }
+  .hud .top { display:flex; justify-content:space-between; align-items:baseline; gap:14px; }
+  .hud b { font-size:16px; }
+  .hud span { color:var(--muted); font-size:12.5px; font-variant-numeric:tabular-nums; }
+  .hud .bar { height:4px; border-radius:2px; background:var(--line); margin-top:6px; overflow:hidden; }
+  .hud .bar i { display:block; height:100%; width:0; background:var(--gold); }
+  .legend { position:absolute; left:12px; bottom:12px; background:rgba(8,12,22,.72); border-radius:8px; padding:5px 10px;
+            display:flex; gap:14px; font-size:12px; color:#c4cde0; pointer-events:none; backdrop-filter:blur(4px); }
+  .legend i { display:inline-block; width:14px; height:8px; border-radius:2px; margin-right:5px; vertical-align:middle; }
+  .camhint { position:absolute; right:12px; bottom:12px; background:rgba(8,12,22,.6); border-radius:8px; padding:5px 10px;
+             font-size:11.5px; color:#c4cde0; pointer-events:none; }
+  #banner { position:absolute; top:16px; left:50%; transform:translateX(-50%); background:rgba(8,12,22,.9);
+            border:1px solid var(--line); padding:9px 18px; border-radius:10px; display:none; text-align:center;
+            pointer-events:none; font-size:14px; box-shadow:0 6px 20px rgba(0,0,0,.4); max-width:90%; }
+
+  /* ---------- sidebar ---------- */
+  aside { display:flex; flex-direction:column; gap:10px; min-height:0; }
+  .tabs { display:grid; grid-template-columns:1fr 1fr; background:var(--panel); border:1px solid var(--line);
+          border-radius:10px; padding:3px; gap:3px; flex:none; }
+  .tabs button { border:0; background:transparent; color:var(--muted); padding:7px; border-radius:7px; }
+  .tabs button.on { background:var(--panel2); color:var(--text); font-weight:600; }
+  .panel { display:none; flex-direction:column; gap:10px; flex:1; min-height:0; overflow:auto; }
+  .panel.on { display:flex; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:10px 12px; }
+  .card h2 { margin:0 0 6px; font-size:10.5px; text-transform:uppercase; letter-spacing:.1em; color:var(--muted); font-weight:650;
+             display:flex; justify-content:space-between; align-items:baseline; }
+  .card.grow { flex:1; min-height:150px; display:flex; flex-direction:column; }
+  .cbox { position:relative; flex:1; min-height:0; }
+  .cbox canvas { position:absolute; inset:0; }
+  .chartbox { position:relative; height:clamp(100px, 17vh, 210px); }
+  .chartbox canvas { position:absolute; inset:0; }
+
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; flex:none; }
+  .stat { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:7px 8px; }
+  .stat small { color:var(--muted); font-size:10px; text-transform:uppercase; letter-spacing:.06em; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .stat b { display:block; white-space:nowrap; font-size:19px; font-variant-numeric:tabular-nums; line-height:1.25; }
+  .stat b.gold { color:var(--gold); }
+
+  .key { display:flex; gap:12px; color:var(--muted); font-size:11px; flex-wrap:wrap; }
+  .key i { display:inline-block; width:12px; height:7px; border-radius:2px; margin-right:4px; vertical-align:middle; }
+  .row { display:flex; gap:6px; }
+  .row > button { flex:1; }
+
+  label.slider { display:grid; grid-template-columns:1fr auto; gap:0 8px; margin:6px 0 8px; }
+  label.slider input { grid-column:1/-1; width:100%; accent-color:var(--blue); margin:4px 0 0; }
+  label.slider output { color:var(--gold); font-variant-numeric:tabular-nums; font-weight:600; }
+  label.slider .sub { grid-column:1/-1; color:var(--muted); font-size:11px; }
+  label.check { display:flex; gap:7px; align-items:center; margin:5px 0; cursor:pointer; }
+  .hint { color:var(--muted); font-size:11.5px; margin:6px 0 0; }
+  kbd { background:var(--panel2); border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 5px; font-size:11px; }
+
+  /* ---------- race mode ---------- */
+  button.race { background:linear-gradient(135deg,#3ddc97,#1fae76); border-color:#3ddc97; color:#04140c; font-weight:700; }
+  body.racing button.race { background:var(--panel2); color:var(--text); border-color:var(--bad); font-weight:600; }
+  button:disabled { opacity:.38; cursor:not-allowed; border-color:var(--line) !important; }
+  .overlay { position:fixed; inset:0; background:rgba(4,8,16,.62); backdrop-filter:blur(3px); display:none; place-items:center; z-index:50; }
+  .overlay.on { display:grid; }
+  .modal { display:none; width:min(470px, 92vw); background:var(--panel); border:1px solid var(--line); border-radius:16px;
+           padding:20px 22px; box-shadow:0 20px 60px rgba(0,0,0,.5); }
+  .modal.on { display:block; }
+  .modal h3 { margin:0 0 6px; font-size:20px; }
+  .modal .muted { color:var(--muted); margin:0 0 12px; }
+  .opt { display:flex; justify-content:space-between; align-items:center; margin:10px 0; gap:12px; }
+  .opt small { display:block; color:var(--muted); font-size:11px; }
+  .ctrls { display:flex; gap:18px; justify-content:center; margin:16px 0 10px; color:var(--muted); font-size:12px; text-align:center; }
+  .ctrls kbd { display:inline-block; min-width:26px; padding:3px 6px; margin:0 1px 4px; font-size:13px; color:var(--text); }
+  .note { font-size:12.5px; color:var(--muted); background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:10px 0 0; }
+  .note.warn { color:#ffd27a; border-color:#6b5420; }
+  .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+  table.results { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; margin-top:6px; }
+  table.results th { color:var(--muted); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.06em; text-align:left; padding:6px; border-bottom:1px solid var(--line); }
+  table.results td { padding:7px 6px; border-bottom:1px solid var(--line); }
+  table.results tr.you td { color:var(--good); font-weight:700; }
+  #countdown { position:absolute; inset:0; display:none; place-items:center; font-size:clamp(80px, 16vw, 190px); font-weight:900;
+               color:#fff; text-shadow:0 6px 30px rgba(0,0,0,.65); pointer-events:none; }
+  #countdown.on { display:grid; }
+  #countdown.go { color:var(--good); }
+  .lbl-r { display:none; } body.racing .lbl-r { display:inline; } body.racing .lbl-t { display:none; }
+  .legend.race { display:none; } body.racing .legend.train { display:none; } body.racing .legend.race { display:flex; }
+  body.racing .camhint { display:none !important; }
+  .racehint { display:none; } body.racing .racehint { display:block; }
+
+  /* keep the toolbar on one line on laptop screens */
+  @media (max-width: 1560px) { .brand > div { display:none; } .toolbar { gap:8px; } }
+  @media (max-width: 1400px) { .group > .lbl { display:none; } .sep { display:none; } .seg button { padding:6px 7px; } button, select { padding:6px 9px; } }
+
+  /* small screens: stack and allow scrolling (can't fit everything) */
+  @media (max-width: 900px) {
+    html, body { overflow:auto; height:auto; }
+    main { grid-template-columns:1fr; }
+    #stage { height:62vw; }
+    .panel { overflow:visible; }
+  }
+</style>
+</head>
+<body>
+<header class="toolbar">
+  <div class="brand">
+    <div class="logo">🚗</div>
+    <div><h1>AI Driving School</h1><small>Cars that teach themselves to drive</small></div>
+  </div>
+  <div class="sep"></div>
+  <div class="group">
+    <button id="bPause" class="primary">❚❚ Pause</button>
+    <button id="bSkip" title="End this generation now (N)">Next gen ▸▸</button>
+    <button id="bReset" title="New random brains">↺ Start over</button>
+  </div>
+  <div class="sep"></div>
+  <button id="bRace" class="race" title="Drive a car yourself against your trained AI">🏁 Race the AI</button>
+  <div class="sep"></div>
+  <div class="group">
+    <span class="lbl">Speed</span>
+    <div class="seg" id="speedSeg"></div>
+  </div>
+  <div class="sep"></div>
+  <div class="group">
+    <span class="lbl">View</span>
+    <div class="seg" id="viewSeg">
+      <button data-view="orbit" class="on" title="3D: drag to rotate, scroll to zoom">3D</button>
+      <button data-view="chase" title="3D camera that follows the leader">Chase cam</button>
+      <button data-view="2d" title="Flat top-down map">2D map</button>
+    </div>
+  </div>
+  <div class="sep"></div>
+  <div class="group">
+    <span class="lbl">Track</span>
+    <select id="track">
+      <option value="oval">Oval · easy</option>
+      <option value="wiggly" selected>Wiggly</option>
+      <option value="twisty">Twisty</option>
+      <option value="expert">Expert</option>
+      <option value="" disabled hidden>Your drawing</option>
+    </select>
+    <button id="bDraw">✎ Draw your own</button>
+  </div>
+</header>
+
+<main>
+  <div id="stage">
+    <div id="view">
+      <canvas id="world3d"></canvas>
+      <canvas id="world"></canvas>
+      <div class="hud">
+        <div class="top"><b id="hGen">Generation 1</b><span id="hInfo"></span></div>
+        <div class="bar"><i id="hBar"></i></div>
+      </div>
+      <div class="legend train">
+        <span><i style="background:var(--gold)"></i>Leader</span>
+        <span><i style="background:var(--blue)"></i>Champions from last gen</span>
+        <span><i style="background:linear-gradient(90deg,#ff6b6b,#6bff9a,#6b8bff)"></i>New children</span>
+      </div>
+      <div class="legend race">
+        <span><i style="background:var(--good)"></i>You</span>
+        <span><i style="background:linear-gradient(90deg,#ff6b6b,#6bff9a,#6b8bff)"></i>AI drivers (ghosts: no bumping)</span>
+      </div>
+      <div class="camhint" id="camhint">Drag to rotate · scroll to zoom</div>
+      <div class="camhint racehint">↑ / W gas · ↓ / S brake · ← → / A D steer</div>
+      <div id="countdown"></div>
+      <div id="banner"></div>
+    </div>
+  </div>
+
+  <aside>
+    <div class="stats">
+      <div class="stat"><small><span class="lbl-t">Generation</span><span class="lbl-r">Lap</span></small><b id="sGen">1</b></div>
+      <div class="stat"><small><span class="lbl-t">Alive</span><span class="lbl-r">Position</span></small><b id="sAlive">0</b></div>
+      <div class="stat"><small><span class="lbl-t">Leader</span><span class="lbl-r">Time</span></small><b id="sLead" class="gold">0</b></div>
+      <div class="stat"><small><span class="lbl-t">Best laps</span><span class="lbl-r">Crashes</span></small><b id="sBest">–</b></div>
+    </div>
+
+    <div class="tabs">
+      <button class="on" data-tab="live">Watch it learn</button>
+      <button data-tab="settings">Experiment</button>
+    </div>
+
+    <!-- TAB 1: watch -->
+    <div class="panel on" id="tab-live">
+      <div class="card">
+        <h2>Score per generation <span class="key"><span><i style="background:var(--gold)"></i>best</span><span><i style="background:var(--muted)"></i>average</span></span></h2>
+        <div class="chartbox"><canvas id="chart"></canvas></div>
+      </div>
+      <div class="card grow">
+        <h2><span id="netTitle">Leader's brain</span> <span class="key"><span><i style="background:var(--blue)"></i>+ weight</span><span><i style="background:var(--bad)"></i>− weight</span></span></h2>
+        <div class="cbox"><canvas id="net"></canvas></div>
+      </div>
+      <div class="row">
+        <button id="bSave">⤓ Save best brain</button>
+        <button id="bLoad">⤒ Load brain</button>
+        <input type="file" id="file" accept=".json,application/json" hidden>
+      </div>
+    </div>
+
+    <!-- TAB 2: experiment -->
+    <div class="panel" id="tab-settings">
+      <div class="card">
+        <h2>Evolution</h2>
+        <label class="slider">Cars per generation <output id="oPop"></output><input id="pop" type="range" min="10" max="200" step="10"></label>
+        <label class="slider">Mutation rate <output id="oRate"></output><input id="rate" type="range" min="0" max="0.5" step="0.01"><span class="sub">How many weights change in each child</span></label>
+        <label class="slider">Mutation size <output id="oAmt"></output><input id="amt" type="range" min="0.05" max="1.5" step="0.05"><span class="sub">How much those weights change</span></label>
+        <label class="slider">Time limit <output id="oTime"></output><input id="time" type="range" min="10" max="90" step="5"></label>
+        <label class="slider">Hidden neurons <output id="oHidden"></output><input id="hidden" type="range" min="2" max="16"><span class="sub">Brain size. Applies when you press Start over</span></label>
+      </div>
+      <div class="card">
+        <h2>Show on track</h2>
+        <label class="check"><input type="checkbox" id="cSensors" checked> Leader's sensors</label>
+        <label class="check"><input type="checkbox" id="cDead"> Crashed cars</label>
+        <label class="check"><input type="checkbox" id="cGates"> Checkpoints (the reward)</label>
+      </div>
+      <div class="card">
+        <h2>Ideas to try</h2>
+        <p class="hint" style="margin:0">Train on one track, then switch. Can the brain drive a track it has never seen? Set mutation to 0%: does learning get stuck?</p>
+        <p class="hint">Keys: <kbd>Space</kbd> pause · <kbd>N</kbd> next gen · <kbd>Esc</kbd> cancel drawing</p>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<div id="overlay" class="overlay">
+  <div class="modal" id="raceSetup">
+    <h3>🏁 Race against your AI</h3>
+    <p class="muted">You drive the <b style="color:var(--good)">green car</b>. The other cars use the brains your AI trained.
+      Cars are ghosts, so they drive through each other. Hit a wall and you restart at the last checkpoint.</p>
+    <div class="opt"><span>Opponents</span><div class="seg" id="optOpp"></div></div>
+    <div class="opt"><span>AI level<small>Easy = AI drives in slow motion</small></span><div class="seg" id="optDiff"></div></div>
+    <div class="opt"><span>Laps</span><div class="seg" id="optLaps"></div></div>
+    <div class="ctrls">
+      <div><kbd>↑</kbd> or <kbd>W</kbd><br>gas</div>
+      <div><kbd>↓</kbd> or <kbd>S</kbd><br>brake</div>
+      <div><kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd><kbd>D</kbd><br>steer</div>
+    </div>
+    <p id="raceWarn" class="note"></p>
+    <div class="actions"><button id="bCancel">Cancel</button><button id="bGo" class="primary">Start race ▶</button></div>
+  </div>
+  <div class="modal" id="raceResults">
+    <h3 id="resTitle"></h3>
+    <p id="resSub" class="muted"></p>
+    <table class="results">
+      <thead><tr><th>#</th><th>Driver</th><th>Time</th><th>Best lap</th><th>Crashes</th></tr></thead>
+      <tbody id="resBody"></tbody>
+    </table>
+    <div class="actions"><button id="bBack">Back to training</button><button id="bAgain" class="primary">Race again ↻</button></div>
+  </div>
+</div>
+
+<script src="sim.js"></script>
+<script src="race.js"></script>
+<script src="lib/three.min.js"></script>
+<script src="view3d.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const canvas = $('world'), ctx = canvas.getContext('2d');
+const chart = $('chart'), cctx = chart.getContext('2d');
+const net = $('net'), nctx = net.getContext('2d');
+
+const view = { speed: 1, paused: false, showSensors: true, showDead: false, showGates: false, mode: 'orbit' };
+let drawing = false, drawPts = [], pointerDown = false, lastGenDrawn = -1, bannerTimer = 0;
+let worldScale = 1;
+
+// ---------- start ----------
+setTrack(presetTrack('wiggly'));
+resetAll();
+
+// 3D needs WebGL. If this computer can't do it, fall back to the 2D map.
+let has3D = true;
+try { View3D.init($('world3d')); }
+catch (err) {
+  has3D = false; view.mode = '2d';
+  console.warn('3D not available:', err);
+  document.querySelectorAll('#viewSeg [data-view="orbit"], #viewSeg [data-view="chase"]').forEach(b => b.disabled = true);
+}
+const is3D = () => has3D && view.mode !== '2d' && !drawing;
+
+// ---------- sizing: everything fits the window ----------
+function sizeCanvas(cv, w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  cv.width = Math.max(1, Math.round(w * dpr)); cv.height = Math.max(1, Math.round(h * dpr));
+}
+function layout() {
+  const s = $('stage').getBoundingClientRect();
+  const v = $('view');
+  if (is3D()) {
+    // 3D fills the whole stage
+    const w = Math.floor(s.width), h = Math.floor(s.height);
+    v.style.width = w + 'px'; v.style.height = h + 'px';
+    $('world3d').style.width = w + 'px'; $('world3d').style.height = h + 'px';
+    View3D.resize(w, h);
+  } else {
+    // 2D keeps the map's shape
+    const k = Math.min(s.width / W, s.height / H);
+    v.style.width = Math.floor(W * k) + 'px'; v.style.height = Math.floor(H * k) + 'px';
+    sizeCanvas(canvas, Math.floor(W * k), Math.floor(H * k));
+    worldScale = k * (window.devicePixelRatio || 1);
+  }
+  $('world3d').style.display = is3D() ? 'block' : 'none';
+  canvas.style.display = is3D() ? 'none' : 'block';
+  $('camhint').style.display = is3D() && view.mode === 'orbit' ? 'block' : 'none';
+  $('world3d').classList.toggle('chase', view.mode === 'chase');
+  for (const cv of [chart, net]) {
+    const b = cv.parentElement.getBoundingClientRect();
+    sizeCanvas(cv, b.width, b.height);
+  }
+  lastGenDrawn = -1;
+}
+new ResizeObserver(layout).observe($('stage'));
+new ResizeObserver(layout).observe(net.parentElement);
+new ResizeObserver(layout).observe(chart.parentElement);
+
+// ---------- UI wiring ----------
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('on', p.id === 'tab-' + b.dataset.tab));
+  layout();
+});
+
+function selectView(mode) {
+  view.mode = mode;
+  if (has3D) View3D.setMode(mode === 'chase' ? 'chase' : 'orbit');
+  document.querySelectorAll('#viewSeg button').forEach(x => x.classList.toggle('on', x.dataset.view === mode));
+  layout();
+}
+document.querySelectorAll('#viewSeg button').forEach(b => b.onclick = () => { if (!b.disabled) selectView(b.dataset.view); });
+if (!has3D) document.querySelectorAll('#viewSeg button').forEach(x => x.classList.toggle('on', x.dataset.view === '2d'));
+
+const SPEEDS = [1, 2, 5, 10, 25, 50];
+SPEEDS.forEach(v => {
+  const b = document.createElement('button');
+  b.textContent = v + '×'; b.classList.toggle('on', v === view.speed);
+  b.onclick = () => { view.speed = v; [...$('speedSeg').children].forEach(x => x.classList.toggle('on', x === b)); };
+  $('speedSeg').appendChild(b);
+});
+
+function bindSlider(id, out, get, set, fmt) {
+  const el = $(id), o = $(out);
+  el.value = get();
+  const show = () => { o.textContent = fmt(+el.value); };
+  el.addEventListener('input', () => { set(+el.value); show(); });
+  show();
+}
+bindSlider('pop', 'oPop', () => cfg.pop, v => cfg.pop = v, v => v);
+bindSlider('rate', 'oRate', () => cfg.mutRate, v => cfg.mutRate = v, v => Math.round(v * 100) + '%');
+bindSlider('amt', 'oAmt', () => cfg.mutAmt, v => cfg.mutAmt = v, v => v.toFixed(2));
+bindSlider('time', 'oTime', () => cfg.maxSec, v => cfg.maxSec = v, v => v + ' s');
+bindSlider('hidden', 'oHidden', () => cfg.hidden, v => cfg.hidden = v, v => v);
+
+$('cSensors').onchange = e => view.showSensors = e.target.checked;
+$('cDead').onchange = e => view.showDead = e.target.checked;
+$('cGates').onchange = e => view.showGates = e.target.checked;
+
+function setPaused(p) {
+  view.paused = p;
+  $('bPause').textContent = p ? '▶ Play' : '❚❚ Pause';
+  $('bPause').classList.toggle('paused', p);
+}
+$('bPause').onclick = () => setPaused(!view.paused);
+$('bSkip').onclick = () => { if (!drawing) nextGeneration(); };
+$('bReset').onclick = () => { resetAll(); lastGenDrawn = -1; flash('New random brains. Generation 1!'); };
+$('track').onchange = e => { stopDrawing(); setTrack(presetTrack(e.target.value)); };
+
+const CONTROL = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
+                  ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+const keys = new Set();
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT') return;
+  if (e.key === 'Escape' && $('overlay').classList.contains('on') && race.phase !== 'finished') { closeModal(); return; }
+  if (race.active && CONTROL[e.code]) { e.preventDefault(); keys.add(CONTROL[e.code]); return; }
+  if (e.code === 'Space') { e.preventDefault(); setPaused(!view.paused); }
+  if ((e.key === 'n' || e.key === 'N') && !race.active) $('bSkip').click();
+  if (e.key === 'Escape' && drawing) { stopDrawing(); flash('Drawing cancelled'); }
+});
+document.addEventListener('keyup', e => { if (CONTROL[e.code]) keys.delete(CONTROL[e.code]); });
+window.addEventListener('blur', () => keys.clear());
+
+function flash(msg, ms = 2500) {
+  const b = $('banner'); b.textContent = msg; b.style.display = 'block';
+  clearTimeout(bannerTimer);
+  if (ms) bannerTimer = setTimeout(() => b.style.display = 'none', ms);
+}
+
+// ---------- save / load brains as files (share with classmates!) ----------
+$('bSave').onclick = () => {
+  const b = sim.bestEver ? sim.bestEver.brain : leader().brain;
+  const blob = new Blob([JSON.stringify(b)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `car-brain-gen${sim.gen}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+$('bLoad').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (!Array.isArray(d.sizes) || d.sizes.length !== 3 || d.sizes[0] !== RAY_ANGLES.length + 1 || d.sizes[2] !== 2 || !Array.isArray(d.w))
+      throw new Error('not a car brain');
+    populationFrom(new Brain(d.sizes, d.w));
+    $('hidden').value = cfg.hidden; $('oHidden').textContent = cfg.hidden;
+    lastGenDrawn = -1;
+    flash('Brain loaded! Car #1 is the loaded brain, the rest are mutated copies.');
+  } catch (err) { flash('Could not load that file: ' + err.message); }
+};
+
+// ---------- draw your own track ----------
+function toWorld(e) {
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height];
+}
+function stopDrawing() {
+  const was = drawing;
+  drawing = false; pointerDown = false; canvas.classList.remove('drawing'); $('banner').style.display = 'none';
+  if (was) layout();
+}
+$('bDraw').onclick = () => {
+  drawing = true; drawPts = []; canvas.classList.add('drawing');
+  layout();   // drawing happens on the flat 2D map
+  flash('Click and drag to draw a loop. Finish near where you started. (Esc = cancel)', 0);
+};
+canvas.addEventListener('pointerdown', e => {
+  if (!drawing) return;
+  pointerDown = true; drawPts = [toWorld(e)];
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (!drawing || !pointerDown) return;
+  const p = toWorld(e), q = drawPts[drawPts.length - 1];
+  p[0] = Math.max(HW + 4, Math.min(W - HW - 4, p[0]));
+  p[1] = Math.max(HW + 4, Math.min(H - HW - 4, p[1]));
+  if (Math.hypot(p[0] - q[0], p[1] - q[1]) > 4) drawPts.push(p);
+});
+canvas.addEventListener('pointerup', () => {
+  if (!drawing || !pointerDown) return;
+  pointerDown = false;
+  let len = 0;
+  for (let i = 1; i < drawPts.length; i++) len += Math.hypot(drawPts[i][0] - drawPts[i - 1][0], drawPts[i][1] - drawPts[i - 1][1]);
+  if (len < 700) { flash('Too short! Draw a bigger loop.', 0); return; }
+  let pts = resampleClosed(drawPts, 12);
+  for (let i = 0; i < 3; i++) pts = chaikinClosed(pts);
+  setTrack(pts);
+  $('track').value = '';
+  stopDrawing();
+  flash('Your track is ready! Tip: wide, smooth curves work best.');
+});
+
+// ---------- RACE MODE: you vs. your trained AI ----------
+const raceOpts = { opponents: 3, difficulty: 'normal', laps: 3 };
+const human = { steer: 0, gas: 0 };
+let raceAcc = 0, raceLast = 0, viewBeforeRace = null;
+
+function buildSeg(id, values, key, fmt) {
+  const el = $(id);
+  values.forEach(v => {
+    const b = document.createElement('button');
+    b.textContent = fmt(v); b.classList.toggle('on', raceOpts[key] === v);
+    b.onclick = () => { raceOpts[key] = v; [...el.children].forEach(x => x.classList.toggle('on', x === b)); };
+    el.appendChild(b);
+  });
+}
+buildSeg('optOpp', [1, 2, 3, 4, 5], 'opponents', v => v);
+buildSeg('optDiff', ['easy', 'normal', 'hard'], 'difficulty', v => v[0].toUpperCase() + v.slice(1));
+buildSeg('optLaps', [1, 3, 5], 'laps', v => v);
+
+function openModal(id) {
+  document.querySelectorAll('.modal').forEach(m => m.classList.toggle('on', m.id === id));
+  $('overlay').classList.add('on');
+}
+function closeModal() { $('overlay').classList.remove('on'); }
+
+$('bRace').onclick = () => {
+  if (race.active) { exitRace(); return; }
+  stopDrawing();
+  const laps = sim.bestEver ? sim.bestEver.laps : 0;
+  $('raceWarn').textContent = laps >= 1
+    ? `Your opponents are the best brains from ${sim.gen - 1} generations of training. The best one drove ${laps} lap${laps > 1 ? 's' : ''} in training.`
+    : "Heads up: your AI hasn't finished a lap yet, so its drivers will crash a lot. Train for a few more generations first for a real challenge!";
+  $('raceWarn').classList.toggle('warn', laps < 1);
+  openModal('raceSetup');
+};
+$('bGo').onclick = beginRace;
+$('bAgain').onclick = beginRace;
+$('bCancel').onclick = closeModal;
+$('bBack').onclick = exitRace;
+
+function beginRace() {
+  closeModal();
+  startRace(raceOpts);
+  race.resultsShown = false;
+  keys.clear(); human.steer = human.gas = 0;
+  raceAcc = 0; raceLast = performance.now();
+  setRaceUI(true);
+  if (document.activeElement) document.activeElement.blur();
+}
+function exitRace() { closeModal(); endRace(); setRaceUI(false); }
+
+function setRaceUI(on) {
+  document.body.classList.toggle('racing', on);
+  $('bRace').textContent = on ? '✕ Exit race' : '🏁 Race the AI';
+  for (const id of ['bSkip', 'bReset', 'track', 'bDraw', 'bLoad']) $(id).disabled = on;
+  document.querySelectorAll('#speedSeg button').forEach(b => b.disabled = on);
+  $('netTitle').textContent = on ? "AI #1's brain" : "Leader's brain";
+  if (on) {
+    setPaused(false);
+    if (has3D && view.mode === 'orbit' && !viewBeforeRace) { viewBeforeRace = 'orbit'; selectView('chase'); }
+  } else {
+    $('countdown').className = '';
+    if (viewBeforeRace) { selectView(viewBeforeRace); viewBeforeRace = null; }
+  }
+}
+
+// keyboard -> steering wheel and pedals (steering turns smoothly, not instantly)
+function humanControls() {
+  const want = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0);
+  human.steer += Math.max(-0.2, Math.min(0.2, want - human.steer));
+  human.gas = keys.has('up') ? 1 : keys.has('down') ? -1 : 0;
+  return human;
+}
+
+function raceTick() {
+  const now = performance.now();
+  if (!view.paused && !$('overlay').classList.contains('on')) {
+    raceAcc += Math.min(100, now - raceLast) / (1000 / STEPS_PER_SEC);   // real time, whatever the screen's refresh rate
+    while (raceAcc >= 1) { raceStep(humanControls()); raceAcc--; }
+  }
+  raceLast = now;
+  if (race.phase === 'finished' && !race.resultsShown) showResults();
+}
+
+const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)]);
+
+function showResults() {
+  race.resultsShown = true;
+  const st = standings(), pos = st.indexOf(race.player) + 1;
+  $('resTitle').textContent = pos === 1 ? '🏆 You beat the AI!' : `You finished ${ordinal(pos)} of ${st.length}`;
+  $('resSub').textContent = pos === 1
+    ? 'Humans 1, robots 0! Try a harder level, or train the AI longer and race again.'
+    : 'The AI wins this time. Practise your racing lines, or try an easier level.';
+  $('resBody').innerHTML = '';
+  st.forEach((c, i) => {
+    const tr = document.createElement('tr');
+    if (c.isPlayer) tr.className = 'you';
+    const best = c.lapTimes.length ? fmtTime(Math.min(...c.lapTimes)) : '–';
+    const time = c.finished ? fmtTime(c.finishSteps) : `lap ${currentLap(c)}…`;
+    for (const v of [i + 1, c.name, time, best, c.crashes]) {
+      const td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
+    }
+    $('resBody').appendChild(tr);
+  });
+  openModal('raceResults');
+}
+
+// ---------- main loop ----------
+function frame() {
+  if (race.active) raceTick();
+  else if (!view.paused && !drawing) {
+    const t0 = performance.now();
+    for (let i = 0; i < view.speed; i++) {
+      simStep();
+      if (performance.now() - t0 > 30) break;   // keep the page responsive
+    }
+  }
+  const cars = race.active ? race.cars : sim.cars;
+  const lead = race.active ? race.player : leader();
+  if (is3D()) View3D.render(cars, lead, view);
+  else drawWorld(cars, lead);
+  drawStats();
+  if (net.clientWidth) drawNet(race.active ? race.cars[1].brain : lead.brain);
+  if (sim.gen !== lastGenDrawn && chart.clientWidth) { drawChart(); lastGenDrawn = sim.gen; }
+  requestAnimationFrame(frame);
+}
+layout();
+requestAnimationFrame(frame);
+
+// ---------- drawing the world ----------
+function pathLoop(c, pts) {
+  c.beginPath();
+  pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y));
+  c.closePath();
+}
+
+let grass = null;
+function grassPattern() {
+  if (grass) return grass;
+  const g = document.createElement('canvas'); g.width = g.height = 40;
+  const x = g.getContext('2d');
+  x.fillStyle = '#2b6236'; x.fillRect(0, 0, 40, 40);
+  x.fillStyle = '#2f6a3a'; x.fillRect(0, 0, 20, 20); x.fillRect(20, 20, 20, 20);
+  return (grass = ctx.createPattern(g, 'repeat'));
+}
+
+function drawWorld(cars, lead) {
+  ctx.setTransform(worldScale, 0, 0, worldScale, 0, 0);
+  ctx.fillStyle = grassPattern();
+  ctx.fillRect(0, 0, W, H);
+
+  if (drawing) {
+    ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(0, 0, W, H);
+    if (drawPts.length > 1) {
+      ctx.lineCap = ctx.lineJoin = 'round';
+      ctx.beginPath(); drawPts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.strokeStyle = 'rgba(60,64,74,.95)'; ctx.lineWidth = HW * 2; ctx.stroke();
+      ctx.strokeStyle = '#ffc83d'; ctx.lineWidth = 2; ctx.setLineDash([8, 8]); ctx.stroke(); ctx.setLineDash([]);
+      const s = drawPts[0];
+      ctx.fillStyle = '#ffc83d'; ctx.beginPath(); ctx.arc(s[0], s[1], 8, 0, 7); ctx.fill();
+    }
+    return;
+  }
+
+  const t = sim.track;
+  ctx.lineJoin = 'round';
+  // road shadow + asphalt
+  pathLoop(ctx, t.center);
+  ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = HW * 2 + 14; ctx.stroke();
+  ctx.strokeStyle = '#3a3e47'; ctx.lineWidth = HW * 2; ctx.stroke();
+  // centre dashes
+  ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 1.5; ctx.setLineDash([10, 14]); ctx.stroke(); ctx.setLineDash([]);
+  // kerbs (red / white)
+  for (const side of [t.left, t.right]) {
+    pathLoop(ctx, side);
+    ctx.strokeStyle = '#f4f4f4'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.strokeStyle = '#e0414f'; ctx.setLineDash([9, 9]); ctx.stroke(); ctx.setLineDash([]);
+  }
+  // checkpoints
+  if (view.showGates) {
+    ctx.strokeStyle = 'rgba(255,200,61,.4)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 1; i < t.n; i++) { ctx.moveTo(...t.left[i]); ctx.lineTo(...t.right[i]); }
+    ctx.stroke();
+  }
+  // start line (chequered, 2 rows)
+  const [ax, ay] = t.left[0], [bx, by] = t.right[0];
+  const ux = (bx - ax) / 8, uy = (by - ay) / 8;
+  const len = Math.hypot(ux, uy), fx = -uy / len * 4, fy = ux / len * 4;
+  for (let row = 0; row < 2; row++) for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = (i + row) % 2 ? '#111' : '#fff';
+    const ox = ax + ux * i + fx * (row - 1), oy = ay + uy * i + fy * (row - 1);
+    ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + ux, oy + uy); ctx.lineTo(ox + ux + fx, oy + uy + fy); ctx.lineTo(ox + fx, oy + fy); ctx.fill();
+  }
+
+  // cars
+  if (race.active) {
+    for (const c of cars) if (!c.isPlayer && blinkOn(c)) drawCar(c, `hsl(${c.hue},75%,62%)`, 0.95);
+    if (view.showSensors) drawSensors(lead);
+    if (blinkOn(lead)) drawCar(lead, '#3ddc97', 1, true);
+    ctx.font = '700 12px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(8,12,22,.75)'; roundRect(lead.x - 17, lead.y - 30, 34, 16, 5); ctx.fill();
+    ctx.fillStyle = '#3ddc97'; ctx.fillText('YOU', lead.x, lead.y - 18); ctx.textAlign = 'left';
+    return;
+  }
+  if (view.showDead) for (const c of cars) if (!c.alive) drawCar(c, c.kind === 'elite' ? '#4da3ff' : `hsl(${c.hue},65%,60%)`, 0.22);
+  for (const c of cars) if (c.alive && c !== lead && c.kind !== 'elite') drawCar(c, `hsl(${c.hue},75%,62%)`, 0.9);
+  for (const c of cars) if (c.alive && c !== lead && c.kind === 'elite') drawCar(c, '#4da3ff', 1);
+  if (lead.alive && view.showSensors) drawSensors(lead);
+  drawCar(lead, '#ffc83d', lead.alive ? 1 : 0.5, true);
+}
+
+// a car that just crashed blinks while it waits to restart
+const blinkOn = c => !(c.penalty > 0 && Math.floor(c.penalty / 5) % 2);
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+}
+
+function drawCar(c, color, alpha, glow) {
+  ctx.save();
+  ctx.translate(c.x, c.y); ctx.rotate(c.angle);
+  ctx.globalAlpha = alpha;
+  // shadow
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; roundRect(-CAR_L / 2 + 1.5, -CAR_W / 2 + 1.5, CAR_L, CAR_W, 3); ctx.fill();
+  if (glow) { ctx.shadowColor = color; ctx.shadowBlur = 16; }
+  ctx.fillStyle = color; roundRect(-CAR_L / 2, -CAR_W / 2, CAR_L, CAR_W, 3); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(10,15,30,.6)';
+  ctx.fillRect(CAR_L / 2 - 8, -CAR_W / 2 + 1.5, 3.5, CAR_W - 3);   // windscreen
+  ctx.fillRect(-CAR_L / 2 + 3, -CAR_W / 2 + 2, 2.5, CAR_W - 4);    // rear window
+  ctx.restore();
+}
+
+function drawSensors(c) {
+  for (let r = 0; r < RAY_ANGLES.length; r++) {
+    const d = c.sensors[r] * RAY_LEN, a = c.angle + RAY_ANGLES[r];
+    const ex = c.x + Math.cos(a) * d, ey = c.y + Math.sin(a) * d;
+    const danger = 1 - c.sensors[r];
+    ctx.strokeStyle = `hsla(${120 - danger * 120},90%,60%,.85)`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(ex, ey); ctx.stroke();
+    if (c.sensors[r] < 1) { ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(ex, ey, 3, 0, 7); ctx.fill(); }
+  }
+}
+
+// ---------- stats + chart ----------
+function drawStats() {
+  if (race.active) return drawRaceStats();
+  $('sGen').textContent = sim.gen;
+  $('sAlive').textContent = sim.cars.filter(c => c.alive).length;
+  $('sLead').textContent = leader().gates;
+  $('sBest').textContent = sim.bestEver ? sim.bestEver.laps : '–';
+  // on-track overlay
+  const alive = sim.cars.filter(c => c.alive).length;
+  $('hGen').textContent = `Generation ${sim.gen}`;
+  $('hInfo').textContent = `${alive} alive · ${(sim.genSteps / STEPS_PER_SEC).toFixed(0)}/${cfg.maxSec}s`;
+  $('hBar').style.width = Math.min(100, sim.genSteps / (cfg.maxSec * STEPS_PER_SEC) * 100) + '%';
+}
+
+function drawRaceStats() {
+  const p = race.player, pos = standings().indexOf(p) + 1, lap = currentLap(p);
+  $('sGen').textContent = `${lap}/${race.laps}`;
+  $('sAlive').textContent = `${pos}/${race.cars.length}`;
+  $('sLead').textContent = fmtTime(race.steps);
+  $('sBest').textContent = p.crashes;
+  $('hGen').textContent = race.phase === 'countdown' ? 'Get ready…' : `Lap ${lap} of ${race.laps}`;
+  $('hInfo').textContent = `${ordinal(pos)} place · ${fmtTime(race.steps)}`;
+  $('hBar').style.width = Math.min(100, Math.max(0, p.gates - p.offset) / (race.laps * sim.track.n) * 100) + '%';
+  const cd = $('countdown');
+  if (race.phase === 'countdown') { cd.className = 'on'; cd.textContent = Math.ceil(race.countdown / STEPS_PER_SEC); }
+  else if (race.phase === 'racing' && race.steps < 50) { cd.className = 'on go'; cd.textContent = 'GO!'; }
+  else cd.className = '';
+}
+
+function prep(cv, c) {
+  const dpr = window.devicePixelRatio || 1;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const w = cv.width / dpr, h = cv.height / dpr;
+  c.clearRect(0, 0, w, h);
+  return [w, h];
+}
+
+function drawChart() {
+  const [w, h] = prep(chart, cctx), hist = sim.history;
+  const L = 30, B = 16, T = 6, R = 6;
+  cctx.font = '11px system-ui, sans-serif';
+  if (!hist.length) {
+    cctx.fillStyle = '#8693ad'; cctx.textAlign = 'center';
+    cctx.fillText('The chart starts after generation 1 finishes…', w / 2, h / 2);
+    cctx.textAlign = 'left';
+    return;
+  }
+  const top = Math.max(1, ...hist.map(p => p.best));
+  const maxY = top * 1.1;
+  const X = i => L + (hist.length === 1 ? 0.5 : i / (hist.length - 1)) * (w - L - R);
+  const Y = v => h - B - v / maxY * (h - B - T);
+  // grid
+  cctx.strokeStyle = '#26314a'; cctx.lineWidth = 1; cctx.fillStyle = '#8693ad';
+  for (const v of [0, top / 2, top]) {
+    cctx.beginPath(); cctx.moveTo(L, Y(v) + .5); cctx.lineTo(w - R, Y(v) + .5); cctx.stroke();
+    cctx.textAlign = 'right'; cctx.fillText(Math.round(v), L - 5, Y(v) + 4);
+  }
+  cctx.textAlign = 'left'; cctx.fillText('gen 1', L, h - 2);
+  cctx.textAlign = 'right'; cctx.fillText('gen ' + hist.length, w - R, h - 2);
+  cctx.textAlign = 'left';
+  // track-change markers
+  hist.forEach((p, i) => {
+    if (!p.mark) return;
+    cctx.setLineDash([4, 4]); cctx.strokeStyle = '#8693ad';
+    cctx.beginPath(); cctx.moveTo(X(i), T); cctx.lineTo(X(i), h - B); cctx.stroke(); cctx.setLineDash([]);
+  });
+  // area under best
+  const g = cctx.createLinearGradient(0, T, 0, h - B);
+  g.addColorStop(0, 'rgba(255,200,61,.28)'); g.addColorStop(1, 'rgba(255,200,61,0)');
+  cctx.fillStyle = g; cctx.beginPath(); cctx.moveTo(X(0), Y(0));
+  hist.forEach((p, i) => cctx.lineTo(X(i), Y(p.best)));
+  cctx.lineTo(X(hist.length - 1), Y(0)); cctx.fill();
+  for (const [key, col, lw] of [['avg', '#8693ad', 1.5], ['best', '#ffc83d', 2.5]]) {
+    cctx.strokeStyle = col; cctx.lineWidth = lw; cctx.lineJoin = 'round'; cctx.beginPath();
+    hist.forEach((p, i) => i ? cctx.lineTo(X(i), Y(p[key])) : cctx.moveTo(X(i), Y(p[key])));
+    cctx.stroke();
+    const last = hist[hist.length - 1];
+    cctx.fillStyle = col; cctx.beginPath(); cctx.arc(X(hist.length - 1), Y(last[key]), 3, 0, 7); cctx.fill();
+  }
+}
+
+// ---------- neural network picture ----------
+function drawNet(brain) {
+  const [w, h] = prep(net, nctx), sizes = brain.sizes;
+  const left = 54, right = w - 74, top = 12, bot = h - 12;
+  const pos = sizes.map((n, l) => {
+    const x = left + (right - left) * l / (sizes.length - 1);
+    const span = Math.min(bot - top, n * 52);
+    const y0 = (top + bot) / 2 - span / 2;
+    return Array.from({ length: n }, (_, i) => [x, n === 1 ? (top + bot) / 2 : y0 + span * i / (n - 1)]);
+  });
+  // weights
+  let k = 0;
+  for (let l = 0; l < sizes.length - 1; l++) {
+    for (let j = 0; j < sizes[l + 1]; j++) {
+      for (let i = 0; i < sizes[l]; i++) {
+        const wt = brain.w[k++], m = Math.min(1, Math.abs(wt));
+        nctx.strokeStyle = wt > 0 ? `rgba(77,163,255,${0.12 + m * 0.6})` : `rgba(255,93,108,${0.12 + m * 0.6})`;
+        nctx.lineWidth = 0.4 + Math.min(3, Math.abs(wt) * 1.2);
+        nctx.beginPath(); nctx.moveTo(...pos[l][i]); nctx.lineTo(...pos[l + 1][j]); nctx.stroke();
+      }
+      k++; // bias
+    }
+  }
+  // neurons
+  const r = Math.max(4, Math.min(11, (bot - top) / Math.max(...sizes) / 2.6));
+  pos.forEach((layer, l) => layer.forEach(([x, y], i) => {
+    const a = brain.acts[l][i];
+    nctx.fillStyle = '#0c111c'; nctx.beginPath(); nctx.arc(x, y, r, 0, 7); nctx.fill();
+    nctx.fillStyle = a >= 0 ? `rgba(255,200,61,${a})` : `rgba(255,93,108,${-a})`;
+    nctx.beginPath(); nctx.arc(x, y, r, 0, 7); nctx.fill();
+    nctx.strokeStyle = '#5b6886'; nctx.lineWidth = 1.2; nctx.beginPath(); nctx.arc(x, y, r, 0, 7); nctx.stroke();
+  }));
+  // labels
+  nctx.font = '11px system-ui, sans-serif'; nctx.fillStyle = '#8693ad'; nctx.textAlign = 'right';
+  [...RAY_LABELS, 'Speed'].forEach((t, i) => nctx.fillText(t, left - r - 5, pos[0][i][1] + 4));
+  nctx.textAlign = 'left';
+  const out = brain.acts[2];
+  nctx.font = '600 12px system-ui, sans-serif'; nctx.fillStyle = '#e8edf7';
+  nctx.fillText(out[0] < -0.15 ? '◀ Left' : out[0] > 0.15 ? 'Right ▶' : 'Straight', right + r + 6, pos[2][0][1] + 4);
+  nctx.fillText(out[1] >= 0 ? 'Gas' : 'Brake', right + r + 6, pos[2][1][1] + 4);
+  nctx.textAlign = 'start';
+}
+</script>
+</body>
+</html>
